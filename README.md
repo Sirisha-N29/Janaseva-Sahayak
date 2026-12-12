@@ -1,6 +1,6 @@
 # Janaseva Sahayak (ಜನಸೇವಾ ಸಹಾಯಕ)
 
-A bilingual (**Kannada / English**) certificate verification and workflow web application designed for Karnataka Revenue Department field and supervisory officers—**Village Accountants (VA)** and **Revenue Inspectors (RI)**—processing **Income**, **Caste**, and **Combined** certificate requests, paired with a **Citizen Service Desk** for submitting applications, tracking status by `RD` number, and responding to returned cases.
+A bilingual (**Kannada / English**) certificate verification and workflow web application designed for Karnataka Revenue Department field and supervisory officers-**Village Accountants (VA)** and **Revenue Inspectors (RI)**-processing **Income**, **Caste**, and **Combined** certificate requests, paired with a **Citizen Service Desk** for submitting applications, tracking status by `RD` number, and responding to returned cases.
 
 - **GitHub Repository:** https://github.com/Sirisha-N29/Janaseva-Sahayak
 - **Live Frontend URL:** https://janaseva-sahayak-frontend.onrender.com
@@ -47,16 +47,16 @@ In Karnataka's Nadakacheri / Atalji Janasnehi Kendra and Sakala ecosystem, citiz
 - **Case Detail Workspace (`/case/:id`)**: Shows applicant details, submitted document summaries, editable field notes, step-by-step AI assistance, step progression controls, final decision actions, and a chronological audit log.
 
 ### 4-Step Workflow
-1. **Step 1 — Document Intake**: Reviews submitted identity, ration card, and supporting proof summaries and checks for missing items or discrepancies.
-2. **Step 2 — Field Verification**: Captures VA household/site verification notes (in Kannada or English) and organizes field findings.
-3. **Step 3 — RI Review**: Supports supervisory review with step context and verification checklists ahead of final action.
-4. **Step 4 — Final Decision**: The officer enters mandatory remarks and **Approves**, **Returns for Correction** (routing back to Step 2 with remarks for citizen follow-up), or **Rejects** the request.
+1. **Step 1 - Document Intake**: Reviews submitted identity, ration card, and supporting proof summaries and checks for missing items or discrepancies.
+2. **Step 2 - Field Verification**: Captures VA household/site verification notes (in Kannada or English) and organizes field findings.
+3. **Step 3 - RI Review**: Supports supervisory review with step context and verification checklists ahead of final action.
+4. **Step 4 - Final Decision**: The officer enters mandatory remarks and **Approves**, **Returns for Correction** (routing back to Step 2 with remarks for citizen follow-up), or **Rejects** the request.
 
 ---
 
 ## 3. Where AI Helps and Why
 
-AI is integrated as a **human-in-the-loop assistant** at each workflow step—never as an autonomous decision-maker:
+AI is integrated as a **human-in-the-loop assistant** at each workflow step-never as an autonomous decision-maker:
 
 - **Flagging Discrepancies & Missing Proofs**: Highlights potential mismatches (such as income limits, missing supporting proof summaries, or incomplete field notes) so officers can prioritize risky cases early.
 - **Summarizing & Structuring Notes**: Condenses application and field verification context into concise step summaries in the officer's selected language (Kannada or English) to speed up review handoffs.
