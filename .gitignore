@@ -1,0 +1,7 @@
+venv/
+__pycache__/
+*.pyc
+.env
+janaseva.db
+node_modules/
+dist/
