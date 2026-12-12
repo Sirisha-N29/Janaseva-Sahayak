@@ -19,6 +19,12 @@ function getInitialPage() {
   return "HOME";
 }
 
+function resolveDocUrl(fileUrl) {
+  if (!fileUrl) return "";
+  if (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")) return fileUrl;
+  return `${API_BASE}${fileUrl}`;
+}
+
 export default function App() {
   const [lang, setLang] = useState(() => localStorage.getItem("js_lang") || "kn");
   const [theme, setTheme] = useState(() => localStorage.getItem("js_theme") || "light");
@@ -55,9 +61,17 @@ export default function App() {
   const [decisionRemarks, setDecisionRemarks] = useState("");
   const [aiResult, setAiResult] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const [fullscreenDoc, setFullscreenDoc] = useState(null);
 
   // Citizen Portal state
   const [citizenTab, setCitizenTab] = useState("APPLY");
+  const [applicationMode, setApplicationMode] = useState("FIRST_TIME"); // "FIRST_TIME" | "RENEWAL"
+  const [uploads, setUploads] = useState({
+    idDoc: null,
+    incomeDoc: null,
+    certDoc: null,
+  });
+  const [uploadingField, setUploadingField] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [cForm, setCForm] = useState({
     applicant_name: "",
@@ -79,6 +93,10 @@ export default function App() {
   const [resubmitDocText, setResubmitDocText] = useState("");
 
   const t = translations[lang];
+  const isRenewal = applicationMode === "RENEWAL";
+  const certDocLabel = isRenewal
+    ? "Existing Income / Caste Certificate (Renewal)"
+    : "Parent's Income / Caste Certificate (First-Time / OBC)";
 
   const navigate = (nextPage, customPath = null) => {
     setPageState(nextPage);
@@ -181,28 +199,6 @@ export default function App() {
     localStorage.removeItem("js_citizen_profile");
   };
 
-  // --- Google OAuth Login Handlers (commented out; uncomment to re-enable) ---
-  // const handleGoogleSuccess = (credentialResponse) => {
-  //   const jwt = credentialResponse.credential;
-  //   if (!jwt) return;
-  //   setCitizenToken(jwt);
-  //   setSubmitError("");
-  //   localStorage.setItem("js_citizen_token", jwt);
-  //   try {
-  //     const payload = JSON.parse(atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-  //     const profile = {
-  //       email: payload.email || "Verified Google User",
-  //       name: payload.name || "Citizen",
-  //     };
-  //     setCitizenProfile(profile);
-  //     localStorage.setItem("js_citizen_profile", JSON.stringify(profile));
-  //   } catch {
-  //     const profile = { email: "Verified Google User", name: "Citizen" };
-  //     setCitizenProfile(profile);
-  //     localStorage.setItem("js_citizen_profile", JSON.stringify(profile));
-  //   }
-  // };
-
   // --- Officer Login / Logout ---
   const handleLogin = async (e, overrideUser, overridePass) => {
     if (e) e.preventDefault();
@@ -241,6 +237,40 @@ export default function App() {
     }
   };
 
+  // --- File Upload Handler ---
+  const handleFileUpload = async (slotKey, docType, file) => {
+    if (!file) return;
+    setUploadingField(slotKey);
+    setSubmitError("");
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`${API_BASE}/api/uploads`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setSubmitError(err.detail || "File upload failed.");
+        return;
+      }
+      const data = await res.json();
+      setUploads((prev) => ({
+        ...prev,
+        [slotKey]: {
+          doc_type: docType,
+          file_url: data.file_url,
+          mime_type: data.mime_type,
+          original_name: data.original_name,
+        },
+      }));
+    } catch {
+      setSubmitError(`Could not upload file to ${API_BASE}.`);
+    } finally {
+      setUploadingField("");
+    }
+  };
+
   // --- Citizen Submit & Resubmit ---
   const handleCitizenSubmit = async (e) => {
     e.preventDefault();
@@ -249,6 +279,34 @@ export default function App() {
       setSubmitError("Please sign in first to submit an application.");
       return;
     }
+    if (!uploads.idDoc || !uploads.incomeDoc || !uploads.certDoc) {
+      setSubmitError(
+        `Please upload all mandatory files: Citizen ID/Aadhaar, Income Details Document, and ${certDocLabel}.`
+      );
+      return;
+    }
+
+    const docs = [
+      {
+        doc_type: "Citizen ID / Aadhaar Proof",
+        extracted_text: cForm.aadhaar_note.trim(),
+        file_url: uploads.idDoc.file_url,
+        mime_type: uploads.idDoc.mime_type,
+      },
+      {
+        doc_type: "Income Details Document",
+        extracted_text: cForm.ration_card_note.trim(),
+        file_url: uploads.incomeDoc.file_url,
+        mime_type: uploads.incomeDoc.mime_type,
+      },
+      {
+        doc_type: certDocLabel,
+        extracted_text: cForm.caste_or_income_proof_note.trim() || certDocLabel,
+        file_url: uploads.certDoc.file_url,
+        mime_type: uploads.certDoc.mime_type,
+      },
+    ];
+
     try {
       const res = await fetch(`${API_BASE}/api/applications`, {
         method: "POST",
@@ -256,18 +314,24 @@ export default function App() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${citizenToken}`,
         },
-        body: JSON.stringify({ ...cForm, declared_income: Number(cForm.declared_income) }),
+        body: JSON.stringify({
+          ...cForm,
+          application_mode: applicationMode,
+          declared_income: Number(cForm.declared_income),
+          documents: docs,
+        }),
       });
       if (res.ok) {
         const created = await res.json();
         setSubmittedApp(created);
+        setUploads({ idDoc: null, incomeDoc: null, certDoc: null });
         await fetchApps("ALL");
       } else {
         const err = await res.json().catch(() => ({}));
         setSubmitError(err.detail || `Submission failed (HTTP ${res.status}).`);
       }
     } catch {
-      setSubmitError(`Cannot reach backend at ${API_BASE}. Make sure uvicorn is running on port 8001.`);
+      setSubmitError(`Cannot reach backend at ${API_BASE}. Make sure backend is running.`);
     }
   };
 
@@ -528,18 +592,6 @@ export default function App() {
                     Sign In to Citizen Portal
                   </button>
                 </form>
-
-                {/* --- Google OAuth Login Option (commented out; uncomment to re-enable) ---
-                <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--border-color)" }}>
-                  <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", marginTop: 0 }}>
-                    Or sign in with Google:
-                  </p>
-                  <GoogleLogin
-                    onSuccess={handleGoogleSuccess}
-                    onError={() => alert("Google sign-in failed. Verify Authorized JavaScript origins in Google Cloud Console.")}
-                  />
-                </div>
-                */}
               </div>
             ) : (
               <div className="card">
@@ -619,6 +671,35 @@ export default function App() {
                         <form onSubmit={handleCitizenSubmit} style={{ display: "grid", gap: 12 }}>
                           <div className="grid-2">
                             <label>
+                              Application Mode *
+                              <select
+                                className="field-select"
+                                value={applicationMode}
+                                onChange={(e) => {
+                                  setApplicationMode(e.target.value);
+                                  setUploads((prev) => ({ ...prev, certDoc: null }));
+                                }}
+                              >
+                                <option value="FIRST_TIME">First-Time Certificate (Parent&apos;s Proof Required)</option>
+                                <option value="RENEWAL">Renewal Certificate (Existing Certificate Required)</option>
+                              </select>
+                            </label>
+                            <label>
+                              {t.formCertType}
+                              <select
+                                className="field-select"
+                                value={cForm.certificate_type}
+                                onChange={(e) => setCForm({ ...cForm, certificate_type: e.target.value })}
+                              >
+                                <option value="INCOME">INCOME (ಆದಾಯ ಪ್ರಮಾಣ ಪತ್ರ)</option>
+                                <option value="CASTE">CASTE (ಜಾತಿ ಪ್ರಮಾಣ ಪತ್ರ)</option>
+                                <option value="BOTH">BOTH (ಆದಾಯ ಮತ್ತು ಜಾತಿ ಎರಡೂ — e.g., OBC)</option>
+                              </select>
+                            </label>
+                          </div>
+
+                          <div className="grid-2">
+                            <label>
                               {t.formNameEn} *
                               <input
                                 type="text"
@@ -662,18 +743,6 @@ export default function App() {
 
                           <div className="grid-2">
                             <label>
-                              {t.formCertType}
-                              <select
-                                className="field-select"
-                                value={cForm.certificate_type}
-                                onChange={(e) => setCForm({ ...cForm, certificate_type: e.target.value })}
-                              >
-                                <option value="INCOME">INCOME (ಆದಾಯ ಪ್ರಮಾಣ ಪತ್ರ)</option>
-                                <option value="CASTE">CASTE (ಜಾತಿ ಪ್ರಮಾಣ ಪತ್ರ)</option>
-                                <option value="BOTH">BOTH (ಆದಾಯ ಮತ್ತು ಜಾತಿ ಎರಡೂ)</option>
-                              </select>
-                            </label>
-                            <label>
                               {t.formCategory}
                               <select
                                 className="field-select"
@@ -689,51 +758,117 @@ export default function App() {
                                 <option value="EWS">Economically Weaker Section (EWS)</option>
                               </select>
                             </label>
+                            <label>
+                              {t.formIncome} *
+                              <input
+                                type="number"
+                                required
+                                value={cForm.declared_income}
+                                onChange={(e) => setCForm({ ...cForm, declared_income: e.target.value })}
+                              />
+                            </label>
                           </div>
 
-                          <label>
-                            {t.formIncome} *
-                            <input
-                              type="number"
-                              required
-                              value={cForm.declared_income}
-                              onChange={(e) => setCForm({ ...cForm, declared_income: e.target.value })}
-                            />
-                          </label>
+                          {/* 1. Citizen ID / Aadhaar Details & Mandatory File Upload */}
+                          <div style={{ background: "var(--bg-subtle)", padding: 14, borderRadius: 10, display: "grid", gap: 8 }}>
+                            <label>
+                              {t.formAadhaar} *
+                              <input
+                                type="text"
+                                required
+                                value={cForm.aadhaar_note}
+                                onChange={(e) => setCForm({ ...cForm, aadhaar_note: e.target.value })}
+                                placeholder="e.g., Name matches application, resident of Yelahanka Hobli"
+                              />
+                            </label>
+                            <label>
+                              Upload Citizen Aadhaar / ID Document (PNG, JPG, WEBP, PDF) *
+                              <input
+                                type="file"
+                                accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                onChange={(e) => handleFileUpload("idDoc", "Citizen ID / Aadhaar Proof", e.target.files?.[0])}
+                              />
+                            </label>
+                            {uploadingField === "idDoc" && (
+                              <span style={{ fontSize: "0.82rem", color: "var(--accent)" }}>Uploading ID file...</span>
+                            )}
+                            {uploads.idDoc && (
+                              <span style={{ fontSize: "0.82rem", color: "var(--ok-text)" }}>
+                                ✓ Uploaded: {uploads.idDoc.original_name}
+                              </span>
+                            )}
+                          </div>
 
-                          <label>
-                            {t.formAadhaar} *
-                            <input
-                              type="text"
-                              required
-                              value={cForm.aadhaar_note}
-                              onChange={(e) => setCForm({ ...cForm, aadhaar_note: e.target.value })}
-                              placeholder="e.g., Name matches application, resident of Yelahanka Hobli"
-                            />
-                          </label>
+                          {/* 2. Income Details Document & Mandatory File Upload */}
+                          <div style={{ background: "var(--bg-subtle)", padding: 14, borderRadius: 10, display: "grid", gap: 8 }}>
+                            <label>
+                              Income Details Summary ({t.formRation}) *
+                              <input
+                                type="text"
+                                required
+                                value={cForm.ration_card_note}
+                                onChange={(e) => setCForm({ ...cForm, ration_card_note: e.target.value })}
+                                placeholder="e.g., Salary/Ration/Income proof details & annual family income"
+                              />
+                            </label>
+                            <label>
+                              Upload Income Details Document (PNG, JPG, WEBP, PDF) *
+                              <input
+                                type="file"
+                                accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                onChange={(e) => handleFileUpload("incomeDoc", "Income Details Document", e.target.files?.[0])}
+                              />
+                            </label>
+                            {uploadingField === "incomeDoc" && (
+                              <span style={{ fontSize: "0.82rem", color: "var(--accent)" }}>Uploading income document...</span>
+                            )}
+                            {uploads.incomeDoc && (
+                              <span style={{ fontSize: "0.82rem", color: "var(--ok-text)" }}>
+                                ✓ Uploaded: {uploads.incomeDoc.original_name}
+                              </span>
+                            )}
+                          </div>
 
-                          <label>
-                            {t.formRation} *
-                            <input
-                              type="text"
-                              required
-                              value={cForm.ration_card_note}
-                              onChange={(e) => setCForm({ ...cForm, ration_card_note: e.target.value })}
-                              placeholder="e.g., BPL Card family member entry verified, annual income ₹1,20,000"
-                            />
-                          </label>
+                          {/* 3. First-Time (Parent's Certificate) or Renewal (Existing Certificate) */}
+                          <div style={{ background: "var(--bg-subtle)", padding: 14, borderRadius: 10, display: "grid", gap: 8 }}>
+                            <label>
+                              {certDocLabel} Summary *
+                              <input
+                                type="text"
+                                required
+                                value={cForm.caste_or_income_proof_note}
+                                onChange={(e) => setCForm({ ...cForm, caste_or_income_proof_note: e.target.value })}
+                                placeholder={
+                                  isRenewal
+                                    ? "e.g., Previous RD number, issue year, and certificate details"
+                                    : "e.g., Parent's Income/Caste certificate number & category details"
+                                }
+                              />
+                            </label>
+                            <label>
+                              Upload {certDocLabel} (PNG, JPG, WEBP, PDF) *
+                              <input
+                                type="file"
+                                accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                onChange={(e) => handleFileUpload("certDoc", certDocLabel, e.target.files?.[0])}
+                              />
+                            </label>
+                            {uploadingField === "certDoc" && (
+                              <span style={{ fontSize: "0.82rem", color: "var(--accent)" }}>Uploading certificate proof...</span>
+                            )}
+                            {uploads.certDoc && (
+                              <span style={{ fontSize: "0.82rem", color: "var(--ok-text)" }}>
+                                ✓ Uploaded: {uploads.certDoc.original_name}
+                              </span>
+                            )}
+                          </div>
 
-                          <label>
-                            {t.formProof}
-                            <input
-                              type="text"
-                              value={cForm.caste_or_income_proof_note}
-                              onChange={(e) => setCForm({ ...cForm, caste_or_income_proof_note: e.target.value })}
-                              placeholder="e.g., School Transfer Certificate mentioning caste category"
-                            />
-                          </label>
-
-                          <button type="submit" className="btn btn-primary" style={{ padding: "12px" }}>
+                          <button
+                            type="submit"
+                            className="btn btn-primary"
+                            style={{ padding: "12px" }}
+                            disabled={Boolean(uploadingField)}
+                          >
                             {t.submitApplicationBtn}
                           </button>
                         </form>
@@ -1000,14 +1135,70 @@ export default function App() {
                     <div><strong>Sakala Due:</strong> {selectedApp.sakala_due_date}</div>
                   </div>
 
+                  {/* Officer Document Mini Preview + Fullscreen Trigger */}
                   <h4>{t.submittedDocs}</h4>
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {(selectedApp.documents || []).map((doc, idx) => (
-                      <div key={idx} style={{ background: "var(--bg-subtle)", padding: 12, borderRadius: 10, fontSize: "0.88rem" }}>
-                        <strong>{doc.doc_type}</strong>
-                        <div style={{ color: "var(--text-secondary)", marginTop: 2 }}>{doc.extracted_text}</div>
-                      </div>
-                    ))}
+                  <div style={{ display: "grid", gap: 10 }}>
+                    {(selectedApp.documents || []).map((doc, idx) => {
+                      const fullUrl = resolveDocUrl(doc.file_url);
+                      const isPdf =
+                        doc.mime_type?.includes("pdf") || fullUrl.toLowerCase().endsWith(".pdf");
+
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            background: "var(--bg-subtle)",
+                            padding: 12,
+                            borderRadius: 10,
+                            fontSize: "0.88rem",
+                            border: "1px solid var(--border-color, rgba(148,163,184,0.25))",
+                          }}
+                        >
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                            <strong>{doc.doc_type}</strong>
+                            {fullUrl && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: "4px 10px", fontSize: "0.8rem" }}
+                                onClick={() => setFullscreenDoc({ ...doc, resolvedUrl: fullUrl, isPdf })}
+                              >
+                                ⛶ Fullscreen
+                              </button>
+                            )}
+                          </div>
+
+                          {doc.extracted_text && (
+                            <div style={{ color: "var(--text-secondary)", marginTop: 4 }}>{doc.extracted_text}</div>
+                          )}
+
+                          {fullUrl && (
+                            <div style={{ marginTop: 8 }}>
+                              {isPdf ? (
+                                <iframe
+                                  src={fullUrl}
+                                  title={doc.doc_type}
+                                  style={{ width: "100%", height: 140, border: 0, borderRadius: 8 }}
+                                />
+                              ) : (
+                                <img
+                                  src={fullUrl}
+                                  alt={doc.doc_type}
+                                  onClick={() => setFullscreenDoc({ ...doc, resolvedUrl: fullUrl, isPdf })}
+                                  style={{
+                                    width: "100%",
+                                    maxHeight: 140,
+                                    objectFit: "cover",
+                                    borderRadius: 8,
+                                    cursor: "zoom-in",
+                                  }}
+                                />
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <h4>{t.fieldNotesLabel}</h4>
@@ -1149,6 +1340,66 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* Fullscreen Document Viewer Modal */}
+      {fullscreenDoc && (
+        <div
+          onClick={() => setFullscreenDoc(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.9)",
+            zIndex: 9999,
+            display: "flex",
+            flexDirection: "column",
+            padding: 20,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              color: "#ffffff",
+              marginBottom: 12,
+            }}
+          >
+            <strong>{fullscreenDoc.doc_type}</strong>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setFullscreenDoc(null)}
+            >
+              ✕ Close Fullscreen
+            </button>
+          </div>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "auto",
+            }}
+          >
+            {fullscreenDoc.isPdf ? (
+              <iframe
+                src={fullscreenDoc.resolvedUrl}
+                title={fullscreenDoc.doc_type}
+                style={{ width: "100%", height: "100%", border: 0, borderRadius: 10, background: "#ffffff" }}
+              />
+            ) : (
+              <img
+                src={fullscreenDoc.resolvedUrl}
+                alt={fullscreenDoc.doc_type}
+                style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 10 }}
+              />
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

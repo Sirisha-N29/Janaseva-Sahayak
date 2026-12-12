@@ -1,9 +1,15 @@
+import os
 import random
+import shutil
+import uuid
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, Depends, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
 from typing import List, Optional
+
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from .auth import authenticate_demo_citizen, verify_citizen_session
 from .database import Base, engine, get_db, SessionLocal
@@ -14,7 +20,6 @@ from .schemas import (
     DecisionRequest,
     AIAssistRequest,
     ApplicationOut,
-    CitizenApplicationCreate,
     CitizenResubmitRequest,
 )
 from .workflow import compute_priority, record_log
@@ -22,6 +27,10 @@ from .ai_service import generate_step_assistance
 from .seed import seed_initial_data
 
 Base.metadata.create_all(bind=engine)
+
+UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".pdf"}
 
 app = FastAPI(title="Janaseva Sahayak - Revenue Officer Workflow API")
 
@@ -32,6 +41,31 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+
+
+class UploadedDocPayload(BaseModel):
+    doc_type: str
+    extracted_text: str
+    file_url: Optional[str] = None
+    mime_type: Optional[str] = None
+
+
+class CitizenApplicationPayload(BaseModel):
+    application_mode: str = "FIRST_TIME"  # "FIRST_TIME" | "RENEWAL"
+    applicant_name: str
+    applicant_name_kn: str = ""
+    father_or_spouse_name: str
+    certificate_type: str = "BOTH"
+    category_claimed: str = "OBC-Cat-IIA"
+    declared_income: int
+    village_hobli: str
+    village_hobli_kn: str = ""
+    aadhaar_note: str
+    ration_card_note: str = ""
+    caste_or_income_proof_note: str = ""
+    documents: List[UploadedDocPayload] = []
 
 
 @app.on_event("startup")
@@ -57,6 +91,28 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/api/uploads")
+async def upload_document(file: UploadFile = File(...)):
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file type. Please upload PNG, JPG, JPEG, WEBP, or PDF.",
+        )
+
+    stored_name = f"{uuid.uuid4().hex}{ext}"
+    dest_path = os.path.join(UPLOAD_DIR, stored_name)
+
+    with open(dest_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    return {
+        "file_url": f"/uploads/{stored_name}",
+        "mime_type": file.content_type or ("application/pdf" if ext == ".pdf" else "image/jpeg"),
+        "original_name": file.filename,
+    }
 
 
 @app.post("/api/login")
@@ -100,7 +156,7 @@ def list_applications(filter_by: Optional[str] = None, db: Session = Depends(get
 
 @app.post("/api/applications", response_model=ApplicationOut)
 def create_citizen_application(
-    payload: CitizenApplicationCreate,
+    payload: CitizenApplicationPayload,
     citizen: dict = Depends(verify_citizen_session),
     db: Session = Depends(get_db),
 ):
@@ -121,13 +177,38 @@ def create_citizen_application(
 
     rd_num = f"RD00389204{random.randint(12000, 99999)}"
     due_date = (datetime.now(timezone.utc) + timedelta(days=7)).strftime("%Y-%m-%d")
+    mode_label = "Renewal" if payload.application_mode == "RENEWAL" else "First-Time"
 
-    docs = [
-        {"doc_type": "ID Proof Summary", "extracted_text": payload.aadhaar_note.strip()},
-        {"doc_type": "Ration Card", "extracted_text": payload.ration_card_note.strip()},
-    ]
-    if payload.caste_or_income_proof_note.strip():
-        docs.append({"doc_type": "Supporting Proof (TC / Income)", "extracted_text": payload.caste_or_income_proof_note.strip()})
+    docs = [d.model_dump() for d in payload.documents if d.file_url or d.extracted_text.strip()]
+    if not docs:
+        docs = [
+            {
+                "doc_type": "ID Proof Summary",
+                "extracted_text": payload.aadhaar_note.strip(),
+                "file_url": None,
+                "mime_type": None,
+            },
+            {
+                "doc_type": "Income Details Document",
+                "extracted_text": payload.ration_card_note.strip(),
+                "file_url": None,
+                "mime_type": None,
+            },
+        ]
+        if payload.caste_or_income_proof_note.strip():
+            cert_type = (
+                "Existing Income / Caste Certificate"
+                if payload.application_mode == "RENEWAL"
+                else "Parent's Income / Caste Certificate"
+            )
+            docs.append(
+                {
+                    "doc_type": cert_type,
+                    "extracted_text": payload.caste_or_income_proof_note.strip(),
+                    "file_url": None,
+                    "mime_type": None,
+                }
+            )
 
     new_app = Application(
         rd_number=rd_num,
@@ -145,7 +226,7 @@ def create_citizen_application(
         days_remaining=7,
         has_ai_flag=0,
         documents=docs,
-        field_notes="",
+        field_notes=f"Type: {mode_label} | ID Summary: {payload.aadhaar_note.strip()}",
         ai_insights={},
         decision_remarks="",
     )
@@ -163,7 +244,7 @@ def create_citizen_application(
             to_step=1,
             from_status="PENDING",
             to_status="PENDING",
-            notes=f"Submitted via Citizen Portal by {citizen['email']}.",
+            notes=f"Submitted ({mode_label}) via Citizen Portal by {citizen['email']}.",
         )
     )
     db.commit()

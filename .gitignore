@@ -5,3 +5,4 @@ __pycache__/
 janaseva.db
 node_modules/
 dist/
+backend/uploads/
