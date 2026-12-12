@@ -315,8 +315,8 @@ def run_ai_assist(app_id: int, payload: AIAssistRequest, db: Session = Depends(g
     db.add(
         record_log(
             app=app_obj,
-            actor_name=payload.actor_name,
-            actor_role=payload.actor_role,
+            actor_name=payload.officer_name,
+            actor_role=payload.officer_role,
             action="AI_ASSIST_RUN",
             from_step=app_obj.current_step,
             to_step=app_obj.current_step,
@@ -351,8 +351,8 @@ def advance_step(app_id: int, payload: AdvanceStepRequest, db: Session = Depends
     db.add(
         record_log(
             app=app_obj,
-            actor_name=payload.actor_name,
-            actor_role=payload.actor_role,
+            actor_name=payload.officer_name,
+            actor_role=payload.officer_role,
             action="STEP_ADVANCE",
             from_step=old_step,
             to_step=next_step,
@@ -385,8 +385,8 @@ def make_decision(app_id: int, payload: DecisionRequest, db: Session = Depends(g
     db.add(
         record_log(
             app=app_obj,
-            actor_name=payload.actor_name,
-            actor_role=payload.actor_role,
+            actor_name=payload.officer_name,
+            actor_role=payload.officer_role,
             action=payload.decision,
             from_step=old_step,
             to_step=app_obj.current_step,

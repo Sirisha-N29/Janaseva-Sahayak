@@ -9,15 +9,15 @@ class LoginRequest(BaseModel):
 
 
 class AdvanceStepRequest(BaseModel):
-    actor_name: str
-    actor_role: Literal["VA", "RI"]
+    officer_name: str
+    officer_role: Literal["VA", "RI"]
     field_notes: Optional[str] = None
     notes: str = ""
 
 
 class DecisionRequest(BaseModel):
-    actor_name: str
-    actor_role: Literal["VA", "RI"]
+    officer_name: str
+    officer_role: Literal["VA", "RI"]
     decision: Literal["APPROVED", "REJECTED", "RETURNED"]
     remarks: str
 
@@ -25,15 +25,15 @@ class DecisionRequest(BaseModel):
 class AIAssistRequest(BaseModel):
     step: int
     language: Literal["en", "kn"] = "en"
-    actor_name: str = "Officer"
-    actor_role: str = "VA"
+    officer_name: str = "Officer"
+    officer_role: str = "VA"
     field_notes_override: Optional[str] = None
 
 
 class AuditLogOut(BaseModel):
     id: int
-    actor_name: str
-    actor_role: str
+    officer_name: str
+    officer_role: str
     action: str
     from_step: int
     to_step: int

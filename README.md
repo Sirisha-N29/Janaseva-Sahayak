@@ -70,7 +70,7 @@ AI is integrated as a **human-in-the-loop assistant** at each workflow step-neve
 **How we would measure impact:**
 - **Turnaround & SLA Compliance Rate**: Average time from intake to final decision and percentage of cases resolved before `days_remaining` reaches zero.
 - **Return & Resubmission Efficiency**: Rate of returned cases and how quickly citizens/officers resolve missing information after a return notice.
-- **AI Assistance Utility**: Frequency of AI runs across steps and how often officers use or refine suggested remarks/summaries before taking action.
+- **AI Assistance Utility**: Frequency of AI runs across steps and how often officers use or refine suggested remarks/summaries before taking action. Because no free-tier API key/quota is currently configured, AI responses run using deterministic rule-based / static sample outputs without affecting the 4-step workflow or audit trail.
 
 **Why it will work:** It supports officers in **Kannada**, surfaces urgent and flagged cases at the top of the queue instead of forcing manual scanning, preserves full officer authority and auditability for every state change, and works reliably even in low-connectivity or API-fallback conditions.
 

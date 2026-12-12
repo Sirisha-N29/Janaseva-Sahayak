@@ -381,8 +381,8 @@ export default function App() {
         body: JSON.stringify({
           step: selectedApp.current_step,
           language: lang,
-          actor_name: user.name,
-          actor_role: user.role,
+          officer_name: user.name,
+          officer_role: user.role,
           field_notes_override: fieldNotes,
         }),
       });
@@ -401,8 +401,8 @@ export default function App() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        actor_name: user.name,
-        actor_role: user.role,
+        officer_name: user.name,
+        officer_role: user.role,
         field_notes: fieldNotes,
         notes: stepNotes,
       }),
@@ -423,8 +423,8 @@ export default function App() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        actor_name: user.name,
-        actor_role: user.role,
+        officer_name: user.name,
+        officer_role: user.role,
         decision,
         remarks: decisionRemarks,
       }),
@@ -922,7 +922,65 @@ export default function App() {
                             <strong>Officer Remarks:</strong> {trackedApp.decision_remarks}
                           </div>
                         )}
+                                                {trackedApp.status === "APPROVED" && (
+                          <div style={{ border: "1px solid #16a34a", borderRadius: 10, padding: 14, marginTop: 12, marginBottom: 12 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                              <div>
+                                <strong>Certificate Approval &amp; Collection Receipt</strong>
+                                <div style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+                                  RD Number: <strong>{trackedApp.rd_number}</strong> • Status: APPROVED
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", gap: 8 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary"
+                                  onClick={() => {
+                                    const receiptLines = [
+                                      "JANASEVA SAHAYAK - CERTIFICATE COLLECTION RECEIPT",
+                                      "--------------------------------------------------",
+                                      `RD Number: ${trackedApp.rd_number}`,
+                                      `Applicant Name: ${trackedApp.applicant_name}`,
+                                      `Certificate Type: ${trackedApp.certificate_type} (${trackedApp.category_claimed})`,
+                                      `Respective Collection Office: Nadakacheri / Revenue Office - ${trackedApp.village_hobli}`,
+                                      `Officer Remarks: ${trackedApp.decision_remarks || "Approved for issuance."}`,
+                                      "Instructions: Please collect your certificate from the respective location above using your RD Number.",
+                                    ].join("\n");
+                                    const blob = new Blob([receiptLines], { type: "text/plain;charset=utf-8" });
+                                    const url = URL.createObjectURL(blob);
+                                    const link = document.createElement("a");
+                                    link.href = url;
+                                    link.download = `${trackedApp.rd_number}_receipt.txt`;
+                                    link.click();
+                                    URL.revokeObjectURL(url);
+                                  }}
+                                >
+                                  Download Receipt
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary"
+                                  onClick={() => window.print()}
+                                >
+                                  Print / Save PDF
+                                </button>
+                              </div>
+                            </div>
 
+                            <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: "var(--bg-secondary, rgba(0,0,0,0.03))" }}>
+                              <div style={{ fontSize: "0.8rem", marginBottom: 4 }}>
+                                Sample RD Reference Strip: <strong>{trackedApp.rd_number}</strong>
+                              </div>
+                              <div style={{ fontFamily: "monospace", letterSpacing: 3, fontSize: "1.1rem" }}>
+                                ||| | || ||| | |||| || | ||| || |||| | |||
+                              </div>
+                              <p style={{ marginTop: 8, marginBottom: 0, fontSize: "0.88rem" }}>
+                                Certificate details are verified. Please collect your certificate from the respective office in{" "}
+                                <strong>{trackedApp.village_hobli}</strong> with RD Number <strong>{trackedApp.rd_number}</strong>.
+                              </p>
+                            </div>
+                          </div>
+                        )}
                         {trackedApp.status === "RETURNED" && (
                           <form onSubmit={handleCitizenResubmit} style={{ marginTop: 12, display: "grid", gap: 8 }}>
                             <strong>{t.resubmitTitle}</strong>
@@ -1325,7 +1383,7 @@ export default function App() {
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
                         <strong>
-                          {log.action} • {log.actor_name} ({log.actor_role})
+                          {log.action} • {log.officer_name || log.actor_name} ({log.officer_role || log.actor_role})
                         </strong>
                         <span style={{ color: "var(--text-secondary)" }}>
                           Step {log.from_step} → {log.to_step} ({log.to_status})

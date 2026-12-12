@@ -186,11 +186,17 @@ Return ONLY valid JSON with keys:
                 response_format={"type": "json_object"},
                 temperature=0.2,
             )
-            parsed = json.loads(chat.choices[0].message.content)
+            content = chat.choices[0].message.content or "{}"
+            parsed = json.loads(content)
+            parsed.setdefault("summary", "")
+            parsed.setdefault("flags", [])
+            parsed.setdefault("checklist", [])
+            parsed.setdefault("draft_notice", "")
             parsed["provider"] = "Llama 3.1 8B (Groq Free Tier)"
             return parsed
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[ai_service] Groq call failed, falling back: {exc}")
+
 
     # 3. Always-available local deterministic fallback
     return _rule_based_fallback(app, step, lang, field_notes)
