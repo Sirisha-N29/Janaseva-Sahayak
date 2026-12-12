@@ -1,7 +1,6 @@
 from datetime import datetime
 from typing import List, Dict, Any, Optional, Literal
-from pydantic import BaseModel
-
+from pydantic import BaseModel, model_validator
 
 class LoginRequest(BaseModel):
     username: str
@@ -41,6 +40,28 @@ class AuditLogOut(BaseModel):
     to_status: str
     notes: str
     created_at: datetime
+
+    @model_validator(mode="before")
+    @classmethod
+    def _map_actor_to_officer(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {
+                **data,
+                "officer_name": data.get("officer_name") or data.get("actor_name", ""),
+                "officer_role": data.get("officer_role") or data.get("actor_role", ""),
+            }
+        return {
+            "id": getattr(data, "id"),
+            "officer_name": getattr(data, "officer_name", None) or getattr(data, "actor_name", ""),
+            "officer_role": getattr(data, "officer_role", None) or getattr(data, "actor_role", ""),
+            "action": getattr(data, "action"),
+            "from_step": getattr(data, "from_step"),
+            "to_step": getattr(data, "to_step"),
+            "from_status": getattr(data, "from_status"),
+            "to_status": getattr(data, "to_status"),
+            "notes": getattr(data, "notes"),
+            "created_at": getattr(data, "created_at"),
+        }
 
     class Config:
         from_attributes = True
